@@ -41,9 +41,6 @@ app.get('/api/stream',        wrap(r => neko.extractEmbed(r.query.url)));
 
 app.get('/', (_, res) => res.send('Yumzz Neko API is Running...'));
 
-// ====== VERCEL SUPPORT ======
-// Kalau di Vercel (serverless), Express auto-handle via handler ini.
-// Kalau di lokal, listen normal.
 const PORT = process.env.PORT || 3000;
 if (process.env.VERCEL !== '1') {
   app.listen(PORT, () => console.log(`[YUMZZ NEKO API] port ${PORT}`));
