@@ -1,4 +1,15 @@
-const axios = require('axios');
+#!/usr/bin/env node
+/**
+ * KUCING - Android API Scraper
+ * Creator: SAURUS
+ * Base APK: com.kcstream.cing (v25301) / linkpoi.me/neko
+ * Saluran: https://whatsapp.com/channel/0029VbDhTC6KLaHjHKXl552C
+ */
+
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+
+const execFileAsync = promisify(execFile);
 
 const SALURAN = 'https://whatsapp.com/channel/0029VbDhTC6KLaHjHKXl552C';
 
@@ -23,12 +34,11 @@ async function request(endpoint, params = {}, timeout = 20000) {
       url.searchParams.set(key, String(val));
     }
   }
-
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeout);
-
   try {
-    const res = await axios.get(url.toString(), {
+    const res = await fetch(url.toString(), {
+      method: 'GET',
       headers: {
         'User-Agent': 'okhttp/4.12.0',
         'Accept': 'application/json',
@@ -38,44 +48,77 @@ async function request(endpoint, params = {}, timeout = 20000) {
       },
       signal: controller.signal
     });
-    return res.data;
-  } catch (error) {
-    throw new Error(error.message);
+    const text = await res.text();
+    let data;
+    try { data = JSON.parse(text); }
+    catch { throw new Error(`Invalid JSON response (HTTP ${res.status}): ${text.slice(0, 200)}`); }
+    if (!res.ok) throw new Error(data?.message || `HTTP ${res.status}`);
+    return data;
   } finally {
     clearTimeout(timer);
   }
 }
 
-async function recent() { return request('recent'); }
-async function genre() { return request('genre'); }
-async function comingsoon() { return request('comingsoon'); }
-async function listall() { return request('listall'); }
-async function search(q, page = 1) { return request('search', { q, page }); }
-async function searchByGenre(genreName, page = 1) { return request('searchByGenre', { genre: genreName, page }); }
-async function category(slug, page = 1) { return request('category', { slug, page }); }
-async function all({ letter = '', type = '', page = 1 } = {}) { return request('all', { letter, type, page }); }
-async function series(id) { return request('series', { id }); }
+export const recent = () => request('recent');
+export const genre = () => request('genre');
+export const comingsoon = () => request('comingsoon');
+export const listall = () => request('listall');
+
+export async function search(q, page = 1) {
+  if (!q) throw new Error('query q is required');
+  return request('search', { q, page });
+}
+
+export async function searchByGenre(genreName, page = 1) {
+  if (!genreName) throw new Error('genre is required');
+  return request('searchByGenre', { genre: genreName, page });
+}
+
+export async function category(slug, page = 1) {
+  if (!slug) throw new Error('slug is required');
+  return request('category', { slug, page });
+}
+
+export async function all({ letter = '', type = '', page = 1 } = {}) {
+  return request('all', { letter, type, page });
+}
+
+export async function series(id) {
+  if (!id) throw new Error('id is required');
+  return request('series', { id });
+}
 
 async function httpsGet(targetUrl, headers = {}) {
-  // Ganti curl ke axios
-  const res = await axios.get(targetUrl, { headers, timeout: 15000 });
-  return { status: res.status, body: res.data };
+  const args = ['-sL', '--max-time', '15'];
+  for (const [k, v] of Object.entries(headers)) args.push('-H', `${k}: ${v}`);
+  args.push(targetUrl);
+  const { stdout } = await execFileAsync('curl', args, { maxBuffer: 10 * 1024 * 1024 });
+  return { status: 200, body: stdout };
 }
 
 function stripHtml(html) {
   if (!html || typeof html !== 'string') return '';
   return html
-    .replace(/<br\s*\/?>/gi, '\n').replace(/<\/(p|div|h[1-6]|li)>/gi, '\n').replace(/<[^>]+>/g, '')
-    .replace(/&nbsp;/gi, ' ').replace(/&amp;/gi, '&').replace(/&lt;/gi, '<').replace(/&gt;/gi, '>')
-    .replace(/&quot;/gi, '"').replace(/&#0*39;/gi, "'").replace(/\r\n/g, '\n').replace(/[ \t]+\n/g, '\n')
-    .replace(/\n{3,}/g, '\n\n').trim();
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/(p|div|h[1-6]|li)>/gi, '\n')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#0*39;/gi, "'")
+    .replace(/\r\n/g, '\n')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
 }
 
-async function post(id) {
+export async function post(id) {
+  if (!id) throw new Error('id is required');
   const data = await request('post', { id });
   if (data?.content) data.content = stripHtml(data.content);
   if (data?.series?.content) data.series.content = stripHtml(data.series.content);
-  
   if (Array.isArray(data?.stream)) {
     const resolved = [];
     for (let i = 0; i < data.stream.length; i++) {
@@ -94,40 +137,37 @@ async function post(id) {
   return data;
 }
 
-async function extractEmbed(embedUrl, retries = 1) {
+export async function extractEmbed(embedUrl, retries = 1) {
+  if (!embedUrl) throw new Error('embedUrl is required');
   const parsed = new URL(embedUrl);
   const ua = 'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36';
-  
-  try {
-    const res = await httpsGet(embedUrl, { 'User-Agent': ua, 'Referer': `${parsed.origin}/` });
-    const match = res.body.match(/\/pass_md5\/([^/'"]+)\/([^'"]+)/);
-    if (!match) {
-      if (retries > 0) {
-        await new Promise((r) => setTimeout(r, 800));
-        return extractEmbed(embedUrl, retries - 1);
-      }
-      throw new Error('pass_md5 not found');
-    }
-    const passUrl = `${parsed.origin}${match[0]}`;
-    const token = match[2];
-    const passRes = await httpsGet(passUrl, { 'User-Agent': ua, 'Referer': embedUrl });
-    const baseMp4 = passRes.body.trim();
-    
-    let rnd = '';
-    const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
-    for (let i = 0; i < 10; i++) rnd += chars.charAt(Math.floor(Math.random() * chars.length));
-    
-    const expiry = Date.now();
-    return { mp4: `${baseMp4}${rnd}?token=${token}&expiry=${expiry}` };
-  } catch (e) {
+  const res = await httpsGet(embedUrl, {
+    'User-Agent': ua,
+    'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+    'Accept-Language': 'en-US,en;q=0.9',
+    'Referer': `${parsed.origin}/`
+  });
+  const match = res.body.match(/\/pass_md5\/([^/'"]+)\/([^'"]+)/);
+  if (!match) {
     if (retries > 0) {
       await new Promise((r) => setTimeout(r, 800));
       return extractEmbed(embedUrl, retries - 1);
     }
-    throw e;
+    throw new Error('pass_md5 not found in embed page');
   }
+  const passUrl = `${parsed.origin}${match[0]}`;
+  const token = match[2];
+  const passRes = await httpsGet(passUrl, { 'User-Agent': ua, 'Referer': embedUrl });
+  const baseMp4 = passRes.body.trim();
+  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+  let rnd = '';
+  for (let i = 0; i < 10; i++) rnd += chars.charAt(Math.floor(Math.random() * chars.length));
+  const expiry = Date.now();
+  return {
+    embedUrl,
+    mp4: `${baseMp4}${rnd}?token=${token}&expiry=${expiry}`,
+    referer: `${parsed.origin}/`,
+    expiry,
+    expiresAt: new Date(expiry).toISOString()
+  };
 }
-
-module.exports = {
-  recent, genre, comingsoon, listall, search, searchByGenre, category, all, series, post, extractEmbed
-};

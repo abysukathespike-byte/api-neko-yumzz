@@ -1,12 +1,11 @@
 {
   "name": "yumzz-neko-api",
-  "version": "1.0.0",
-  "type": "commonjs",
+  "version": "2.0.0",
+  "type": "module",
   "main": "server.js",
   "dependencies": {
     "express": "^4.18.2",
-    "cors": "^2.8.5",
-    "axios": "^1.6.8"
+    "cors": "^2.8.5"
   },
   "engines": {
     "node": ">=18.0.0"

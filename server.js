@@ -1,46 +1,52 @@
-const express = require('express');
-const cors = require('cors');
-const neko = require('./nekopoi');
+import express from 'express';
+import cors from 'cors';
+import * as neko from './nekopoi.js';
 
 const app = express();
-app.use(cors()); // Allow all (sesuai request)
+app.use(cors());
 app.use(express.json());
 
-const PORT = process.env.PORT || 3000;
+const CREATOR = 'SAURUS';
+const SALURAN = 'https://whatsapp.com/channel/0029VbDhTC6KLaHjHKXl552C';
 
-// Helper response
 const sendRes = (res, data, status = 200) => {
-    res.status(status).json({ status: status === 200, data: data });
+  res.status(status).json({
+    Creator: CREATOR,
+    Saluran: SALURAN,
+    status: status === 200,
+    data
+  });
 };
 
-// Endpoints
-app.get('/api/recent', async (req, res) => {
-    try { sendRes(res, await neko.recent()); } 
-    catch (e) { sendRes(res, e.message, 500); }
-});
+const wrap = (fn) => async (req, res) => {
+  try { sendRes(res, await fn(req)); }
+  catch (e) { sendRes(res, e.message, 500); }
+};
 
-app.get('/api/search', async (req, res) => {
-    try { sendRes(res, await neko.search(req.query.q, req.query.page)); } 
-    catch (e) { sendRes(res, e.message, 500); }
-});
+app.get('/api/recent',        wrap(() => neko.recent()));
+app.get('/api/genre',         wrap(() => neko.genre()));
+app.get('/api/comingsoon',    wrap(() => neko.comingsoon()));
+app.get('/api/listall',       wrap(() => neko.listall()));
+app.get('/api/search',        wrap(r => neko.search(r.query.q, r.query.page)));
+app.get('/api/searchByGenre', wrap(r => neko.searchByGenre(r.query.genre, r.query.page)));
+app.get('/api/category',      wrap(r => neko.category(r.query.slug, r.query.page)));
+app.get('/api/all',           wrap(r => neko.all({
+  letter: r.query.letter || '',
+  type: r.query.type || '',
+  page: r.query.page || 1
+})));
+app.get('/api/series',        wrap(r => neko.series(r.query.id)));
+app.get('/api/post',          wrap(r => neko.post(r.query.id)));
+app.get('/api/stream',        wrap(r => neko.extractEmbed(r.query.url)));
 
-app.get('/api/series', async (req, res) => {
-    try { sendRes(res, await neko.series(req.query.id)); } 
-    catch (e) { sendRes(res, e.message, 500); }
-});
+app.get('/', (_, res) => res.send('Yumzz Neko API is Running...'));
 
-app.get('/api/post', async (req, res) => {
-    try { sendRes(res, await neko.post(req.query.id)); } 
-    catch (e) { sendRes(res, e.message, 500); }
-});
+// ====== VERCEL SUPPORT ======
+// Kalau di Vercel (serverless), Express auto-handle via handler ini.
+// Kalau di lokal, listen normal.
+const PORT = process.env.PORT || 3000;
+if (process.env.VERCEL !== '1') {
+  app.listen(PORT, () => console.log(`[YUMZZ NEKO API] port ${PORT}`));
+}
 
-app.get('/api/genre', async (req, res) => {
-    try { sendRes(res, await neko.genre()); } 
-    catch (e) { sendRes(res, e.message, 500); }
-});
-
-app.get('/', (req, res) => res.send('Yumzz Neko API is Running...'));
-
-app.listen(PORT, () => {
-    console.log(`[YUMZZ NEKO API] Berjalan di port ${PORT}`);
-});
+export default app;
